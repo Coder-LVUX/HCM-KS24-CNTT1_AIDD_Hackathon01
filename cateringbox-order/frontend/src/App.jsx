@@ -1,405 +1,320 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  changeOrderQuantity,
-  confirmOrder,
-  createOrder,
-  deliverOrder,
-  fetchDailyReport,
-  fetchHealth,
-  fetchMenuItems,
-  fetchOrderDetail,
-  fetchOrders,
+  CalendarDays, ChartColumn, Check, ChefHat, ChevronDown, CircleAlert,
+  CircleCheck, CirclePlus, CircleX, ClipboardList, Clock3, History,
+  PackageCheck, Plus, RefreshCw, X,
+} from "lucide-react";
+import {
+  changeOrderQuantity, confirmOrder, createOrder, deliverOrder,
+  fetchDailyReport, fetchHealth, fetchMenuItems, fetchOrders,
 } from "./api/ordersApi";
+import { formatDate, money, orderNumber, statusLabels } from "./orderFormat";
+import OrderDialog from "./OrderDialog";
 
-const INITIAL_FORM = {
-  menuItemId: "",
-  companyName: "",
-  deliveryDate: "2026-12-18",
-  quantity: "10",
-};
+const statuses = [
+  { key: "", label: "Tất cả đơn", icon: ClipboardList },
+  { key: "PENDING", label: statusLabels.PENDING, icon: Clock3 },
+  { key: "CONFIRMED", label: statusLabels.CONFIRMED, icon: CircleCheck },
+  { key: "DELIVERED", label: statusLabels.DELIVERED, icon: PackageCheck },
+  { key: "CANCELLED", label: statusLabels.CANCELLED, icon: CircleX },
+];
 
-const STATUS_LABELS = {
-  PENDING: "Chờ xác nhận",
-  CONFIRMED: "Đã xác nhận",
-  DELIVERED: "Đã giao",
-  CANCELLED: "Đã huỷ",
-};
+function countOrders(orders) {
+  const counts = { "": orders.length };
+  for (const order of orders) {
+    counts[order.status] = (counts[order.status] || 0) + 1;
+  }
+  return counts;
+}
 
-const money = (value) => `${Number(value || 0).toLocaleString("vi-VN")} VND`;
+function DateFilter({ value, onChange, required = false }) {
+  return (
+    <div className="date-filter">
+      <label className="date-picker">
+        <CalendarDays />
+        {value ? formatDate(value) : "Ngày giao"}
+        <ChevronDown size={15} />
+        <input type="date" aria-label={required ? "Ngày báo cáo" : "Lọc theo ngày giao"}
+          required={required} value={value} onChange={(e) => onChange(e.target.value)} />
+      </label>
+      {value && !required && (
+        <button className="icon-button" aria-label="Xoá lọc ngày" onClick={() => onChange("")}><X /></button>
+      )}
+    </div>
+  );
+}
+
+function StatusFilters({ counts, active, onChange }) {
+  return (
+    <div className="status-filters" role="group" aria-label="Lọc theo trạng thái">
+      {statuses.map(({ key, label, icon: Icon }) => (
+        <button key={key} aria-pressed={key === active} onClick={() => onChange(key)}>
+          <span className="filter-label"><Icon />{label}</span>
+          <strong>{counts ? counts[key] ?? 0 : "—"}</strong>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function DailyReport({ report }) {
+  return (
+    <dl className="report-metrics" aria-label="Tổng hợp theo ngày giao">
+      <div><dt>Đơn đã giao</dt><dd>{report.deliveredOrders}</dd></div>
+      <div><dt>Suất đã giao</dt><dd>{report.deliveredBoxes} <span>/ {report.totalDailyLimit}</span></dd></div>
+      <div><dt>Tỷ lệ lấp đầy</dt><dd>{report.occupancyRate}%</dd></div>
+      <div><dt>Doanh thu</dt><dd>{money(report.revenue)}</dd></div>
+    </dl>
+  );
+}
+
+function OrderTable({ orders, reporting, busy, onAction, onConfirm }) {
+  return (
+    <table className="orders" aria-label={reporting ? "Đơn đã giao" : "Danh sách đơn hàng"}>
+      <thead>
+        <tr>
+          <th>Mã đơn</th><th>Công ty / Món ăn</th><th>Ngày giao</th>
+          <th className="boxes">Số suất</th><th className="amount">Số tiền</th>
+          <th>Trạng thái</th><th className="actions">Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {orders.map((order) => {
+          const pending = order.status === "PENDING";
+          const confirmed = order.status === "CONFIRMED";
+          const delivered = order.status === "DELIVERED";
+          const code = orderNumber(order.id);
+          const showDetails = () => onAction("details", order);
+          return (
+            <tr key={order.id}>
+              <td className="order-id">
+                <button onClick={showDetails} aria-label={"Chi tiết đơn " + code}>{code}</button>
+              </td>
+              <td className="company">
+                <button onClick={showDetails}>{order.companyName}</button>
+                <small>{order.menuItem?.name}</small>
+              </td>
+              <td className="delivery" data-label="Ngày giao">{formatDate(order.deliveryDate)}</td>
+              <td className="boxes" data-label="Số suất">
+                {order.quantity}
+                {order.modifyCount > 0 && <small>Tăng {order.modifyCount}/2</small>}
+              </td>
+              <td className="amount" data-label={delivered ? "Tổng tiền" : "Tạm tính"}>
+                <button title={delivered ? "Xem chi tiết thanh toán" : "Xem tạm tính"} onClick={showDetails}>
+                  {money(delivered ? order.totalAmount : order.baseAmount + order.addedAmount)}
+                </button>
+              </td>
+              <td className="order-status">
+                <span className={"status " + order.status}>{statusLabels[order.status]}</span>
+              </td>
+              <td className="actions">
+                <div>
+                  {pending && (
+                    <button className="row-action" disabled={busy} onClick={() => onConfirm(order)}>Xác nhận</button>
+                  )}
+                  {confirmed && (
+                    <button className="row-action" onClick={() => onAction("deliver", order)}>Giao đơn</button>
+                  )}
+                  {(pending || confirmed) && (
+                    <button className="icon-button increase" title="Tăng suất" aria-label={"Tăng suất đơn " + code}
+                      onClick={() => onAction("quantity", order)}>
+                      <CirclePlus /><span>Tăng suất</span>
+                    </button>
+                  )}
+                  <button className="icon-button" title="Chi tiết và lịch sử" aria-label={"Lịch sử đơn " + code}
+                    onClick={showDetails}>
+                    <History /><span>Lịch sử</span>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
 
 export default function App() {
-  const [today, setToday] = useState("...");
+  const [today, setToday] = useState("");
   const [menuItems, setMenuItems] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [form, setForm] = useState(INITIAL_FORM);
-  const [filters, setFilters] = useState({ status: "", date: "" });
-  const [banner, setBanner] = useState(null);
-  const [quantityTarget, setQuantityTarget] = useState(null);
-  const [newQuantityInput, setNewQuantityInput] = useState("");
-  const [historyPanel, setHistoryPanel] = useState(null);
-  const [deliverTarget, setDeliverTarget] = useState(null);
-  const [lateMinutesInput, setLateMinutesInput] = useState("0");
+  const [status, setStatus] = useState("");
+  const [date, setDate] = useState("");
+  const [counts, setCounts] = useState(null);
+  const countedDate = useRef(null);
+  const [reporting, setReporting] = useState(false);
   const [reportDate, setReportDate] = useState("");
   const [report, setReport] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const selectedDate = reporting ? reportDate : date;
 
-  async function refreshList(nextFilters = filters) {
-    try {
-      const [healthData, ordersData] = await Promise.all([fetchHealth(), fetchOrders(nextFilters)]);
-      setToday(healthData.today);
-      setReportDate((prev) => prev || healthData.today);
-      setOrders(ordersData.orders);
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
-    }
+  function reload() {
+    countedDate.current = null;
+    setRevision((value) => value + 1);
   }
 
   useEffect(() => {
-    refreshList();
-    fetchMenuItems()
-      .then((data) => {
-        setMenuItems(data.menuItems);
-        if (data.menuItems.length > 0) {
-          setForm((prev) => {
-            const exists = data.menuItems.some((item) => String(item.id) === String(prev.menuItemId));
-            return exists ? prev : { ...prev, menuItemId: String(data.menuItems[0].id) };
-          });
-        }
+    let current = true;
+    Promise.all([fetchHealth(), fetchMenuItems()])
+      .then(([health, menu]) => {
+        if (!current) return;
+        setToday(health.today);
+        setReportDate((prev) => prev || health.today);
+        setMenuItems(menu.menuItems);
       })
-      .catch((err) => setBanner({ type: "err", text: err.message }));
-  }, []);
-
-  async function handleCreate(event) {
-    event.preventDefault();
-    try {
-      const data = await createOrder({ ...form, menuItemId: Number(form.menuItemId), quantity: Number(form.quantity) });
-      setBanner({ type: "ok", text: `Đã tạo đơn #${data.order.id}` });
-      setForm((prev) => ({
-        ...INITIAL_FORM,
-        menuItemId: menuItems.length > 0 ? String(menuItems[0].id) : prev.menuItemId,
-      }));
-      await refreshList();
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
-    }
-  }
-
-  async function handleConfirm(orderId) {
-    try {
-      await confirmOrder(orderId);
-      setBanner({ type: "ok", text: `Đã xác nhận đơn #${orderId}` });
-      await refreshList();
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
-    }
-  }
-
-  function openQuantityForm(order) {
-    setQuantityTarget(order);
-    setNewQuantityInput(String(order.quantity + 1));
-  }
-
-  async function handleChangeQuantity(event) {
-    event.preventDefault();
-    if (!quantityTarget) return;
-    try {
-      const parsed = newQuantityInput.trim() === "" ? null : Number(newQuantityInput);
-      const data = await changeOrderQuantity(quantityTarget.id, parsed);
-      setBanner({
-        type: "ok",
-        text: `Đã tăng suất đơn #${quantityTarget.id} lên ${data.order.quantity} suất. Phí lần này: ${money(data.fee)}`,
+      .catch((error) => {
+        if (current) setNotice({ error: true, text: error.message });
       });
-      if (historyPanel && historyPanel.order.id === quantityTarget.id) {
-        setHistoryPanel({ order: data.order, history: data.history });
+    return () => { current = false; };
+  }, [revision]);
+
+  useEffect(() => {
+    if (reporting && !selectedDate) return;
+    let current = true;
+    setLoading(true);
+    // A status-filtered response alone cannot supply counts for the other cards.
+    if (!reporting && countedDate.current !== selectedDate) {
+      countedDate.current = null;
+      setCounts(null);
+    }
+    const needCounts = !reporting && status && countedDate.current === null;
+    Promise.all([
+      fetchOrders({ date: selectedDate, status: reporting ? "DELIVERED" : status }),
+      needCounts ? fetchOrders({ date: selectedDate }) : null,
+      reporting ? fetchDailyReport(selectedDate) : null,
+    ]).then(([data, allStatuses, summary]) => {
+      if (!current) return;
+      if (!reporting && (!status || allStatuses)) {
+        setCounts(countOrders((allStatuses || data).orders));
+        countedDate.current = selectedDate;
       }
-      setQuantityTarget(null);
-      setNewQuantityInput("");
-      await refreshList();
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
-    }
-  }
-
-  async function handleViewHistory(orderId) {
-    try {
-      const data = await fetchOrderDetail(orderId);
-      setHistoryPanel({ order: data.order, history: data.history });
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
-    }
-  }
-
-  function openDeliverForm(order) {
-    setDeliverTarget(order);
-    setLateMinutesInput("0");
-  }
-
-  async function handleDeliver(event) {
-    event.preventDefault();
-    if (!deliverTarget) return;
-    try {
-      const trimmed = lateMinutesInput.trim();
-      const parsed = trimmed === "" ? 0 : Number(trimmed);
-      const data = await deliverOrder(deliverTarget.id, parsed);
-      const updated = data.order;
-      setBanner({
-        type: "ok",
-        text: `Đã giao đơn #${updated.id}. Phí DV: ${money(updated.serviceFee)}, VAT: ${money(updated.vatAmount)}, Tổng tiền: ${money(updated.totalAmount)}`,
-      });
-      setDeliverTarget(null);
-      setLateMinutesInput("0");
-      await refreshList();
-      if (report && report.date === updated.deliveryDate) {
-        const refreshedReport = await fetchDailyReport(report.date);
-        setReport(refreshedReport);
-      }
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
-    }
-  }
-
-  async function handleLoadReport(event) {
-    if (event) event.preventDefault();
-    try {
-      const data = await fetchDailyReport(reportDate);
-      setReport(data);
-    } catch (err) {
+      setOrders(data.orders);
+      setReport(summary);
+    }).catch((error) => {
+      if (!current) return;
+      setOrders([]);
       setReport(null);
-      setBanner({ type: "err", text: err.message });
-    }
+      setNotice({ error: true, text: error.message });
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [selectedDate, status, reporting, revision]);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function openDialog(type, order) {
+    setNotice(null);
+    setDialog({ type, order });
   }
 
-  function changeFilter(field, value) {
-    const next = { ...filters, [field]: value };
-    setFilters(next);
-    refreshList(next);
+  async function saveOrder(action, order, value) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      let text;
+      if (action === "create") {
+        const data = await createOrder(value);
+        text = "Đã tạo đơn " + orderNumber(data.order.id);
+      } else if (action === "confirm") {
+        await confirmOrder(order.id);
+        text = "Đã xác nhận đơn " + orderNumber(order.id);
+      } else if (action === "quantity") {
+        const data = await changeOrderQuantity(order.id, value);
+        text = `Đơn ${orderNumber(order.id)} đã tăng lên ${data.order.quantity} suất · Phí ${money(data.fee)}`;
+      } else if (action === "deliver") {
+        const { order: updated } = await deliverOrder(order.id, value);
+        text = `Đã giao ${orderNumber(order.id)} · Phí dịch vụ ${money(updated.serviceFee)} · VAT ${money(updated.vatAmount)} · Tổng ${money(updated.totalAmount)}`;
+      }
+      setDialog(null);
+      setNotice({ text });
+      reload();
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <div>
-      <h1>CateringBox</h1>
-      <div className="meta">Đặt suất ăn cho công ty · Ngày hệ thống: {today}</div>
-
-      {banner && <div className={`banner ${banner.type}`}>{banner.text}</div>}
-
-      <div className="card">
-        <h3>Tạo đơn suất ăn</h3>
-        <form className="form-grid" onSubmit={handleCreate}>
-          <select value={form.menuItemId} onChange={(e) => setForm({ ...form, menuItemId: e.target.value })}>
-            {menuItems.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} ({money(item.unitPrice)}/suất, {item.dailyLimit} suất/ngày)
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="Tên công ty"
-            value={form.companyName}
-            onChange={(e) => setForm({ ...form, companyName: e.target.value })}
-          />
-          <span />
-          <label>
-            Ngày giao <input type="date" value={form.deliveryDate} onChange={(e) => setForm({ ...form, deliveryDate: e.target.value })} />
-          </label>
-          <label>
-            Số suất <input type="number" min="5" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
-          </label>
-          <button type="submit">Tạo đơn</button>
-        </form>
-      </div>
-
-      <div className="card">
-        <div className="filter-row">
-          <select value={filters.status} onChange={(e) => changeFilter("status", e.target.value)}>
-            <option value="">Tất cả trạng thái</option>
-            {Object.entries(STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-          <input
-            type="date"
-            aria-label="Lọc theo ngày giao"
-            value={filters.date}
-            onChange={(e) => changeFilter("date", e.target.value)}
-          />
-          {filters.date && (
-            <button type="button" className="secondary" onClick={() => changeFilter("date", "")}>
-              Xoá lọc ngày
+    <>
+      <header className="site-header">
+        <div className="container topbar">
+          <div className="brand"><span><ChefHat /></span>CateringBox</div>
+          <nav aria-label="Điều hướng chính">
+            <button aria-current={!reporting ? "page" : undefined} onClick={() => setReporting(false)}>
+              <ClipboardList />Đơn hàng
             </button>
-          )}
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Lần tăng</th><th>Tạm tính</th><th>Phí DV</th><th>VAT</th><th>Tổng tiền</th><th>Trạng thái</th><th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((order) => (
-                <tr key={order.id}>
-                  <td>{order.id}</td>
-                  <td>{order.menuItem?.name}</td>
-                  <td>{order.companyName}</td>
-                  <td>{order.deliveryDate}</td>
-                  <td>{order.quantity}</td>
-                  <td>{order.modifyCount}/2</td>
-                  <td>{money(order.baseAmount + order.addedAmount)}</td>
-                  <td>{order.status === "DELIVERED" ? money(order.serviceFee) : "-"}</td>
-                  <td>{order.status === "DELIVERED" ? money(order.vatAmount) : "-"}</td>
-                  <td>{order.status === "DELIVERED" ? money(order.totalAmount) : "-"}</td>
-                  <td>
-                    {STATUS_LABELS[order.status] || order.status}
-                    {order.status === "DELIVERED" && (
-                      <div className="sub-meta">
-                        Trễ {order.lateMinutes} phút · {order.deliveredDate}
-                      </div>
-                    )}
-                  </td>
-                  <td className="actions-cell">
-                    {order.status === "PENDING" && (
-                      <button type="button" onClick={() => handleConfirm(order.id)}>
-                        Xác nhận
-                      </button>
-                    )}
-                    {order.status === "CONFIRMED" && (
-                      <button type="button" onClick={() => openDeliverForm(order)}>
-                        Giao đơn
-                      </button>
-                    )}
-                    {(order.status === "PENDING" || order.status === "CONFIRMED") && (
-                      <button type="button" className="secondary" onClick={() => openQuantityForm(order)}>
-                        Tăng suất
-                      </button>
-                    )}
-                    <button type="button" className="secondary" onClick={() => handleViewHistory(order.id)}>
-                      Lịch sử
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {deliverTarget && (
-        <div className="card">
-          <h3>Giao đơn #{deliverTarget.id} ({deliverTarget.companyName})</h3>
-          <div className="meta">
-            Ngày giao: {deliverTarget.deliveryDate} · Tạm tính: {money(deliverTarget.baseAmount + deliverTarget.addedAmount)} (trễ từ 30 phút miễn phí dịch vụ)
-          </div>
-          <form className="inline-form" onSubmit={handleDeliver}>
-            <label>
-              Số phút trễ{" "}
-              <input
-                type="number"
-                value={lateMinutesInput}
-                onChange={(e) => setLateMinutesInput(e.target.value)}
-              />
-            </label>
-            <button type="submit">Xác nhận giao</button>
-            <button type="button" className="secondary" onClick={() => setDeliverTarget(null)}>
-              Huỷ
+            <button aria-current={reporting ? "page" : undefined} onClick={() => setReporting(true)}>
+              <ChartColumn />Báo cáo
             </button>
-          </form>
+          </nav>
+          <div className="system-date" title="Ngày hệ thống"><CalendarDays />{formatDate(today)}</div>
         </div>
-      )}
+      </header>
 
-      {quantityTarget && (
-        <div className="card">
-          <h3>Tăng suất đơn #{quantityTarget.id} ({quantityTarget.companyName})</h3>
-          <div className="meta">
-            Hiện tại: {quantityTarget.quantity} suất · Ngày giao: {quantityTarget.deliveryDate} · Đã tăng: {quantityTarget.modifyCount}/2 lần
-          </div>
-          <form className="inline-form" onSubmit={handleChangeQuantity}>
-            <label>
-              Số suất mới{" "}
-              <input
-                type="number"
-                value={newQuantityInput}
-                onChange={(e) => setNewQuantityInput(e.target.value)}
-              />
-            </label>
-            <button type="submit">Lưu tăng suất</button>
-            <button type="button" className="secondary" onClick={() => setQuantityTarget(null)}>
-              Huỷ
-            </button>
-          </form>
-        </div>
-      )}
-
-      {historyPanel && (
-        <div className="card">
-          <div className="panel-header">
-            <h3>Lịch sử tăng suất đơn #{historyPanel.order.id} ({historyPanel.order.companyName})</h3>
-            <button type="button" className="secondary" onClick={() => setHistoryPanel(null)}>
-              Đóng
-            </button>
-          </div>
-          {historyPanel.history.length === 0 ? (
-            <div className="meta">Chưa có bản ghi lịch sử tăng suất nào trong MySQL cho đơn này.</div>
+      <main className="container">
+        <div className="page-heading">
+          <h1>{reporting ? "Báo cáo ngày" : "Quản lý đơn hàng"}</h1>
+          {reporting ? (
+            <DateFilter required value={reportDate} onChange={(value) => setReportDate(value || today)} />
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>ID</th><th>Số suất cũ</th><th>Số suất mới</th><th>Suất thêm</th><th>Phí lần này</th><th>Ngày thực hiện</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyPanel.history.map((log) => (
-                  <tr key={log.id}>
-                    <td>{log.id}</td>
-                    <td>{log.oldQuantity}</td>
-                    <td>{log.newQuantity}</td>
-                    <td>{log.addedBoxes}</td>
-                    <td>{money(log.fee)}</td>
-                    <td>{log.changedDate}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <button className="primary" onClick={() => openDialog("create")}><Plus />Tạo đơn mới</button>
           )}
         </div>
-      )}
 
-      <div className="card">
-        <h3>Báo cáo theo ngày giao</h3>
-        <form className="inline-form" onSubmit={handleLoadReport}>
-          <label>
-            Ngày giao{" "}
-            <input
-              type="date"
-              value={reportDate}
-              onChange={(e) => setReportDate(e.target.value)}
-            />
-          </label>
-          <button type="submit">Xem báo cáo</button>
-        </form>
-        {report && (
-          <div className="report-grid">
-            <div className="report-item">
-              <div className="report-label">Ngày báo cáo</div>
-              <div className="report-value">{report.date}</div>
-            </div>
-            <div className="report-item">
-              <div className="report-label">Số đơn đã giao</div>
-              <div className="report-value">{report.deliveredOrders}</div>
-            </div>
-            <div className="report-item">
-              <div className="report-label">Tổng suất đã giao</div>
-              <div className="report-value">{report.deliveredBoxes} / {report.totalDailyLimit}</div>
-            </div>
-            <div className="report-item">
-              <div className="report-label">Tỷ lệ lấp đầy</div>
-              <div className="report-value">{report.occupancyRate}%</div>
-            </div>
-            <div className="report-item">
-              <div className="report-label">Doanh thu</div>
-              <div className="report-value">{money(report.revenue)}</div>
-            </div>
-          </div>
+        {!reporting && (
+          <StatusFilters counts={counts} active={status} onChange={setStatus} />
         )}
-      </div>
-    </div>
+        {reporting && report && !loading && <DailyReport report={report} />}
+
+        <section className="order-panel" aria-label="Đơn hàng" aria-busy={loading}>
+          <div className="toolbar">
+            <h2>{reporting ? "Đơn đã giao" : "Danh sách đơn"}</h2>
+            {!reporting && <DateFilter value={date} onChange={setDate} />}
+            <button className="refresh" title="Làm mới" aria-label="Làm mới" disabled={loading}
+              onClick={() => { setNotice(null); reload(); }}><RefreshCw /></button>
+          </div>
+          {loading && !orders.length ? (
+            <p role="status" className="empty">Đang tải dữ liệu…</p>
+          ) : orders.length ? (
+            <OrderTable orders={orders} reporting={reporting} busy={busy || loading} onAction={openDialog}
+              onConfirm={(order) => saveOrder("confirm", order)} />
+          ) : (
+            <div className="empty">
+              <ClipboardList />
+              <p>{reporting ? "Chưa có đơn nào được giao trong ngày này." : "Không có đơn hàng phù hợp."}</p>
+              {!reporting && (status || date) && (
+                <button className="secondary" onClick={() => { setDate(""); setStatus(""); }}>
+                  Xoá bộ lọc
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {dialog && (
+        <OrderDialog {...dialog} today={today} menuItems={menuItems} busy={busy}
+          error={notice?.error && notice.text}
+          onClose={() => { setDialog(null); setNotice(null); }} onSave={saveOrder} />
+      )}
+      {!dialog && notice && (
+        <div className={"notice" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>
+          {notice.error ? <CircleAlert /> : <Check />}
+          {notice.text}
+          <button className="icon-button" aria-label="Đóng thông báo" onClick={() => setNotice(null)}><X /></button>
+        </div>
+      )}
+    </>
   );
 }
