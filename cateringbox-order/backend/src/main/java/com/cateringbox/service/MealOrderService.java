@@ -11,6 +11,7 @@ import com.cateringbox.repository.MenuItemRepository;
 import com.cateringbox.repository.QuantityChangeLogRepository;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +25,8 @@ public class MealOrderService {
   public static final int MAX_MODIFY_COUNT = 2;
   public static final int MAX_ADDED_BOXES = 30;
   public static final int FULL_PRICE_ADDED_BOXES = 10;
+  public static final int LATE_FREE_SERVICE_MINUTES = 30;
+  public static final int MAX_SERVICE_FEE = 150_000;
   /** Orders in these statuses hold daily boxes; CANCELLED orders do not. */
   private static final List<OrderStatus> HOLDING_STATUSES =
       List.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.DELIVERED);
@@ -143,6 +146,29 @@ public class MealOrderService {
     return Math.toIntExact(fullFee + discountedFee);
   }
 
+  /** 5% service fee rounded UP to nearest 1,000 VND, capped at 150,000 VND; 0 if late >= 30 min. */
+  public static int calculateServiceFee(long subtotal, int lateMinutes) {
+    if (lateMinutes >= LATE_FREE_SERVICE_MINUTES) {
+      return 0;
+    }
+    long roundedUp = ((subtotal * 5L + 99_999L) / 100_000L) * 1_000L;
+    return (int) Math.min(roundedUp, MAX_SERVICE_FEE);
+  }
+
+  /** 8% VAT on (subtotal + serviceFee), rounded to nearest 1,000 VND (500 rounds up). */
+  public static int calculateVat(long subtotal, int serviceFee) {
+    long taxable = subtotal + serviceFee;
+    return Math.toIntExact(((taxable * 8L + 50_000L) / 100_000L) * 1_000L);
+  }
+
+  /** Occupancy percentage rounded to integer (0.5 rounds up). */
+  public static int calculateOccupancyRate(int deliveredBoxes, int totalDailyLimit) {
+    if (totalDailyLimit <= 0) {
+      return 0;
+    }
+    return (int) (((long) deliveredBoxes * 100L * 2L + totalDailyLimit) / (2L * totalDailyLimit));
+  }
+
   public Map<String, Object> getOrderDetail(Long orderId) {
     MealOrder order = findOrder(orderId);
     List<QuantityChangeLog> history = quantityChangeLogRepository.findByOrderIdOrderByIdAsc(orderId);
@@ -208,5 +234,55 @@ public class MealOrderService {
 
     List<QuantityChangeLog> history = quantityChangeLogRepository.findByOrderIdOrderByIdAsc(orderId);
     return Map.of("order", saved, "fee", fee, "history", history);
+  }
+
+  public MealOrder deliverOrder(Long orderId, Integer rawLateMinutes) {
+    MealOrder order = findOrder(orderId);
+    int lateMinutes = rawLateMinutes == null ? 0 : rawLateMinutes;
+    if (lateMinutes < 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "lateMinutes must be a whole number >= 0");
+    }
+    if (order.getStatus() != OrderStatus.CONFIRMED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only CONFIRMED orders can be delivered");
+    }
+    LocalDate today = getToday();
+    if (!order.getDeliveryDate().equals(today)) {
+      throw new ApiException(HttpStatus.CONFLICT, "Order can only be delivered on its delivery date");
+    }
+
+    long subtotal = (long) order.getBaseAmount() + order.getAddedAmount();
+    int serviceFee = calculateServiceFee(subtotal, lateMinutes);
+    int vatAmount = calculateVat(subtotal, serviceFee);
+    int totalAmount = Math.toIntExact(subtotal + serviceFee + vatAmount);
+
+    order.setLateMinutes(lateMinutes);
+    order.setServiceFee(serviceFee);
+    order.setVatAmount(vatAmount);
+    order.setTotalAmount(totalAmount);
+    order.setStatus(OrderStatus.DELIVERED);
+    order.setDeliveredDate(today);
+    return mealOrderRepository.save(order);
+  }
+
+  public Map<String, Object> getDailyReport(String rawDate) {
+    LocalDate date = parseStrictDate(rawDate, "date");
+    List<MealOrder> deliveredOrders =
+        mealOrderRepository.findByDeliveryDateAndStatusOrderByIdAsc(date, OrderStatus.DELIVERED);
+
+    int deliveredBoxes = deliveredOrders.stream().mapToInt(MealOrder::getQuantity).sum();
+    int totalDailyLimit = menuItemRepository.findAllByOrderByIdAsc().stream()
+        .mapToInt(MenuItem::getDailyLimit)
+        .sum();
+    int occupancyRate = calculateOccupancyRate(deliveredBoxes, totalDailyLimit);
+    long revenue = deliveredOrders.stream().mapToLong(MealOrder::getTotalAmount).sum();
+
+    Map<String, Object> report = new LinkedHashMap<>();
+    report.put("date", date.toString());
+    report.put("deliveredOrders", deliveredOrders.size());
+    report.put("deliveredBoxes", deliveredBoxes);
+    report.put("totalDailyLimit", totalDailyLimit);
+    report.put("occupancyRate", occupancyRate);
+    report.put("revenue", revenue);
+    return report;
   }
 }

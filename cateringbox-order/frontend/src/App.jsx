@@ -3,6 +3,8 @@ import {
   changeOrderQuantity,
   confirmOrder,
   createOrder,
+  deliverOrder,
+  fetchDailyReport,
   fetchHealth,
   fetchMenuItems,
   fetchOrderDetail,
@@ -35,11 +37,16 @@ export default function App() {
   const [quantityTarget, setQuantityTarget] = useState(null);
   const [newQuantityInput, setNewQuantityInput] = useState("");
   const [historyPanel, setHistoryPanel] = useState(null);
+  const [deliverTarget, setDeliverTarget] = useState(null);
+  const [lateMinutesInput, setLateMinutesInput] = useState("0");
+  const [reportDate, setReportDate] = useState("");
+  const [report, setReport] = useState(null);
 
   async function refreshList(nextFilters = filters) {
     try {
       const [healthData, ordersData] = await Promise.all([fetchHealth(), fetchOrders(nextFilters)]);
       setToday(healthData.today);
+      setReportDate((prev) => prev || healthData.today);
       setOrders(ordersData.orders);
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -121,6 +128,46 @@ export default function App() {
     }
   }
 
+  function openDeliverForm(order) {
+    setDeliverTarget(order);
+    setLateMinutesInput("0");
+  }
+
+  async function handleDeliver(event) {
+    event.preventDefault();
+    if (!deliverTarget) return;
+    try {
+      const trimmed = lateMinutesInput.trim();
+      const parsed = trimmed === "" ? 0 : Number(trimmed);
+      const data = await deliverOrder(deliverTarget.id, parsed);
+      const updated = data.order;
+      setBanner({
+        type: "ok",
+        text: `Đã giao đơn #${updated.id}. Phí DV: ${money(updated.serviceFee)}, VAT: ${money(updated.vatAmount)}, Tổng tiền: ${money(updated.totalAmount)}`,
+      });
+      setDeliverTarget(null);
+      setLateMinutesInput("0");
+      await refreshList();
+      if (report && report.date === updated.deliveryDate) {
+        const refreshedReport = await fetchDailyReport(report.date);
+        setReport(refreshedReport);
+      }
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleLoadReport(event) {
+    if (event) event.preventDefault();
+    try {
+      const data = await fetchDailyReport(reportDate);
+      setReport(data);
+    } catch (err) {
+      setReport(null);
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
   function changeFilter(field, value) {
     const next = { ...filters, [field]: value };
     setFilters(next);
@@ -180,43 +227,83 @@ export default function App() {
             </button>
           )}
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Lần tăng</th><th>Tiền suất + tăng suất</th><th>Trạng thái</th><th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map((order) => (
-              <tr key={order.id}>
-                <td>{order.id}</td>
-                <td>{order.menuItem?.name}</td>
-                <td>{order.companyName}</td>
-                <td>{order.deliveryDate}</td>
-                <td>{order.quantity}</td>
-                <td>{order.modifyCount}/2</td>
-                <td>{money(order.baseAmount + order.addedAmount)}</td>
-                <td>{STATUS_LABELS[order.status] || order.status}</td>
-                <td className="actions-cell">
-                  {order.status === "PENDING" && (
-                    <button type="button" onClick={() => handleConfirm(order.id)}>
-                      Xác nhận
-                    </button>
-                  )}
-                  {(order.status === "PENDING" || order.status === "CONFIRMED") && (
-                    <button type="button" className="secondary" onClick={() => openQuantityForm(order)}>
-                      Tăng suất
-                    </button>
-                  )}
-                  <button type="button" className="secondary" onClick={() => handleViewHistory(order.id)}>
-                    Lịch sử
-                  </button>
-                </td>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Lần tăng</th><th>Tạm tính</th><th>Phí DV</th><th>VAT</th><th>Tổng tiền</th><th>Trạng thái</th><th>Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {orders.map((order) => (
+                <tr key={order.id}>
+                  <td>{order.id}</td>
+                  <td>{order.menuItem?.name}</td>
+                  <td>{order.companyName}</td>
+                  <td>{order.deliveryDate}</td>
+                  <td>{order.quantity}</td>
+                  <td>{order.modifyCount}/2</td>
+                  <td>{money(order.baseAmount + order.addedAmount)}</td>
+                  <td>{order.status === "DELIVERED" ? money(order.serviceFee) : "-"}</td>
+                  <td>{order.status === "DELIVERED" ? money(order.vatAmount) : "-"}</td>
+                  <td>{order.status === "DELIVERED" ? money(order.totalAmount) : "-"}</td>
+                  <td>
+                    {STATUS_LABELS[order.status] || order.status}
+                    {order.status === "DELIVERED" && (
+                      <div className="sub-meta">
+                        Trễ {order.lateMinutes} phút · {order.deliveredDate}
+                      </div>
+                    )}
+                  </td>
+                  <td className="actions-cell">
+                    {order.status === "PENDING" && (
+                      <button type="button" onClick={() => handleConfirm(order.id)}>
+                        Xác nhận
+                      </button>
+                    )}
+                    {order.status === "CONFIRMED" && (
+                      <button type="button" onClick={() => openDeliverForm(order)}>
+                        Giao đơn
+                      </button>
+                    )}
+                    {(order.status === "PENDING" || order.status === "CONFIRMED") && (
+                      <button type="button" className="secondary" onClick={() => openQuantityForm(order)}>
+                        Tăng suất
+                      </button>
+                    )}
+                    <button type="button" className="secondary" onClick={() => handleViewHistory(order.id)}>
+                      Lịch sử
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {deliverTarget && (
+        <div className="card">
+          <h3>Giao đơn #{deliverTarget.id} ({deliverTarget.companyName})</h3>
+          <div className="meta">
+            Ngày giao: {deliverTarget.deliveryDate} · Tạm tính: {money(deliverTarget.baseAmount + deliverTarget.addedAmount)} (trễ từ 30 phút miễn phí dịch vụ)
+          </div>
+          <form className="inline-form" onSubmit={handleDeliver}>
+            <label>
+              Số phút trễ{" "}
+              <input
+                type="number"
+                value={lateMinutesInput}
+                onChange={(e) => setLateMinutesInput(e.target.value)}
+              />
+            </label>
+            <button type="submit">Xác nhận giao</button>
+            <button type="button" className="secondary" onClick={() => setDeliverTarget(null)}>
+              Huỷ
+            </button>
+          </form>
+        </div>
+      )}
 
       {quantityTarget && (
         <div className="card">
@@ -274,6 +361,45 @@ export default function App() {
           )}
         </div>
       )}
+
+      <div className="card">
+        <h3>Báo cáo theo ngày giao</h3>
+        <form className="inline-form" onSubmit={handleLoadReport}>
+          <label>
+            Ngày giao{" "}
+            <input
+              type="date"
+              value={reportDate}
+              onChange={(e) => setReportDate(e.target.value)}
+            />
+          </label>
+          <button type="submit">Xem báo cáo</button>
+        </form>
+        {report && (
+          <div className="report-grid">
+            <div className="report-item">
+              <div className="report-label">Ngày báo cáo</div>
+              <div className="report-value">{report.date}</div>
+            </div>
+            <div className="report-item">
+              <div className="report-label">Số đơn đã giao</div>
+              <div className="report-value">{report.deliveredOrders}</div>
+            </div>
+            <div className="report-item">
+              <div className="report-label">Tổng suất đã giao</div>
+              <div className="report-value">{report.deliveredBoxes} / {report.totalDailyLimit}</div>
+            </div>
+            <div className="report-item">
+              <div className="report-label">Tỷ lệ lấp đầy</div>
+              <div className="report-value">{report.occupancyRate}%</div>
+            </div>
+            <div className="report-item">
+              <div className="report-label">Doanh thu</div>
+              <div className="report-value">{money(report.revenue)}</div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

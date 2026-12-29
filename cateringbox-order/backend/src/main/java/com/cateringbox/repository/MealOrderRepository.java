@@ -13,4 +13,6 @@ public interface MealOrderRepository extends JpaRepository<MealOrder, Long> {
 
   List<MealOrder> findByMenuItemIdAndDeliveryDateAndStatusIn(
       Long menuItemId, LocalDate deliveryDate, List<OrderStatus> statuses);
+
+  List<MealOrder> findByDeliveryDateAndStatusOrderByIdAsc(LocalDate deliveryDate, OrderStatus status);
 }

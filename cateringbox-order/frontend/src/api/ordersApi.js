@@ -53,3 +53,23 @@ export async function changeOrderQuantity(id, newQuantity) {
     })
   );
 }
+
+export async function deliverOrder(id, lateMinutes) {
+  const payload = lateMinutes === null || lateMinutes === undefined || lateMinutes === ""
+    ? {}
+    : { lateMinutes };
+  return parseResponse(
+    await fetch(`/api/orders/${id}/deliver`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function fetchDailyReport(date) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const query = params.toString();
+  return parseResponse(await fetch(`/api/reports/daily${query ? `?${query}` : ""}`));
+}
