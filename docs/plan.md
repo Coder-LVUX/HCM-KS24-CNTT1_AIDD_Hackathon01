@@ -37,6 +37,16 @@
 - **Cách kiểm:**
   - Nạp `init.sql`, khởi động Backend (`.\gradlew.bat bootRun`), gọi API thật: tạo đơn vượt suất còn lại (`409`), tạo đơn bằng đúng suất còn lại (`201`), lọc `date=2026-12-18` (`#5,#6,#7,#8`) + `status=PENDING` (`#5,#7`), ngày sai `2026-13-01` (`400`), xác nhận đơn `PENDING` ngày hôm nay/tương lai (`200`), sai trạng thái (`409`), quá ngày (`409`), không tồn tại (`404`).
   - Thao tác lọc ngày và bấm Xác nhận trên React UI, reload trang kiểm tra dữ liệu còn giữ nguyên.
+  - **Tạo đơn dưới 5 suất.** Trên dữ liệu mẫu, món 6 ngày `2026-12-24` còn đủ 30 suất. Đếm số đơn của món trong ngày đó, rồi gọi `POST /api/orders` với `{"companyName":"Minimum quantity test","menuItemId":6,"deliveryDate":"2026-12-24","quantity":4}`. Kỳ vọng HTTP `400` với trường `error`. Đếm lại, số đơn phải bằng trước khi gọi.
+  - **Xác nhận đơn đã quá ngày.** Với `TODAY = 2026-12-16`, tạo một đơn thử ở trạng thái `PENDING` trong CSDL thử bằng SQL dưới đây. Dùng `order_id` vừa nhận để gọi `POST /api/orders/{order_id}/confirm`. Kỳ vọng HTTP `409` và khi đọc lại đơn trong MySQL, trạng thái vẫn là `PENDING`.
+
+    ```sql
+    INSERT INTO meal_orders
+      (menu_item_id, company_name, delivery_date, quantity, unit_price, base_amount, status)
+    SELECT id, 'Past delivery test', '2026-12-15', 5, unit_price, 5 * unit_price, 'PENDING'
+    FROM menu_items WHERE id = 6;
+    SELECT LAST_INSERT_ID() AS order_id;
+    ```
 
 ### Bước 4 (Commit 4): Mục 4.2 — Tăng số suất có tính phí và lưu lịch sử
 - **Backend & MySQL:**
@@ -67,6 +77,18 @@
   - Gọi API thật: giao đúng giờ (`#1`), giao trễ `29` phút (vẫn tính phí), giao trễ `>= 30` phút (`serviceFee = 0`), đơn có tạm tính chạm trần `150.000`, kiểm tra làm tròn lên `61.200 -> 62.000`, `lateMinutes` âm/sai kiểu (`400`), giao sai trạng thái hoặc sai ngày (`409`), không tồn tại (`404`), sau `DELIVERED` xác nhận/tăng suất đều `409`.
   - Báo cáo `2026-12-15` (4 đơn, 100 suất, `40%`, doanh thu `5.338.000`), kiểm ca `90/240 -> 38%`, thiếu/sai `date` (`400`).
   - Kiểm tra trên giao diện React không có lỗi đỏ Console.
+  - **Giao đơn chạm trần phí dịch vụ.** Sau khi kiểm báo cáo mẫu (tổng `dailyLimit = 250`), chạy các câu SQL dưới đây trong cùng một phiên MySQL trên CSDL thử. Món mới có 40 suất, đơn giá 80.000 đồng. Đơn thử đã xác nhận, giao đúng `TODAY`, tạm tính 3.200.000 đồng.
+
+    ```sql
+    INSERT INTO menu_items (name, unit_price, daily_limit)
+    VALUES ('Service fee cap test', 80000, 40);
+    INSERT INTO meal_orders
+      (menu_item_id, company_name, delivery_date, quantity, unit_price, base_amount, status)
+    VALUES (LAST_INSERT_ID(), 'Fee cap test', '2026-12-16', 40, 80000, 3200000, 'CONFIRMED');
+    SELECT LAST_INSERT_ID() AS order_id;
+    ```
+
+    Gọi `POST /api/orders/{order_id}/deliver` với `{"lateMinutes":0}`. Phí 5% trước khi áp trần là 160.000 đồng. Kỳ vọng HTTP `200`, `status = DELIVERED`, `serviceFee = 150000`, `vatAmount = 268000` và `totalAmount = 3618000`. Đọc lại đơn trong MySQL để đối chiếu các giá trị đã lưu.
 
 ### Bước 6 (Commit 6): Mục 4.4 phản biện `sample-agent.diff`, tổng kiểm tra & hoàn thiện `submission.md`
 - Đọc kỹ `sample-agent.diff` (không sửa tệp này), ghi chính xác 3 lỗi vào bảng mục 5 của `submission.md` kèm đoạn mã lỗi, hậu quả (có ví dụ bằng dữ liệu mẫu), và cách sửa đúng.

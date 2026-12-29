@@ -2,8 +2,8 @@
 
 - **Mã đề:** 05
 - **Họ và tên:** Nguyễn Lê Vũ
-- **Lớp:** HCM-CNTT1
-- **Link repository GitHub:**
+- **Lớp:** HCM-KS24-CNTT1
+- **Link repository GitHub:** https://github.com/Coder-LVUX/HCM-KS24-CNTT1_AIDD_Hackathon01
 - **Hệ điều hành:** Windows
 - **Phiên bản Java, Node.js:** Java 21.0.11 (PATH) / JBR 17.0.14 (toolchain 17), Node.js v24.16.0 (chưa chạy xác nhận phiên bản Gradle chọn thực tế)
 
