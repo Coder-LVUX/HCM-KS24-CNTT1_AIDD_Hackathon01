@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { confirmOrder, createOrder, fetchHealth, fetchMenuItems, fetchOrders } from "./api/ordersApi";
+import {
+  changeOrderQuantity,
+  confirmOrder,
+  createOrder,
+  fetchHealth,
+  fetchMenuItems,
+  fetchOrderDetail,
+  fetchOrders,
+} from "./api/ordersApi";
 
 const INITIAL_FORM = {
   menuItemId: "",
@@ -24,6 +32,9 @@ export default function App() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [filters, setFilters] = useState({ status: "", date: "" });
   const [banner, setBanner] = useState(null);
+  const [quantityTarget, setQuantityTarget] = useState(null);
+  const [newQuantityInput, setNewQuantityInput] = useState("");
+  const [historyPanel, setHistoryPanel] = useState(null);
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -70,6 +81,41 @@ export default function App() {
       await confirmOrder(orderId);
       setBanner({ type: "ok", text: `Đã xác nhận đơn #${orderId}` });
       await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  function openQuantityForm(order) {
+    setQuantityTarget(order);
+    setNewQuantityInput(String(order.quantity + 1));
+  }
+
+  async function handleChangeQuantity(event) {
+    event.preventDefault();
+    if (!quantityTarget) return;
+    try {
+      const parsed = newQuantityInput.trim() === "" ? null : Number(newQuantityInput);
+      const data = await changeOrderQuantity(quantityTarget.id, parsed);
+      setBanner({
+        type: "ok",
+        text: `Đã tăng suất đơn #${quantityTarget.id} lên ${data.order.quantity} suất. Phí lần này: ${money(data.fee)}`,
+      });
+      if (historyPanel && historyPanel.order.id === quantityTarget.id) {
+        setHistoryPanel({ order: data.order, history: data.history });
+      }
+      setQuantityTarget(null);
+      setNewQuantityInput("");
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleViewHistory(orderId) {
+    try {
+      const data = await fetchOrderDetail(orderId);
+      setHistoryPanel({ order: data.order, history: data.history });
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -137,7 +183,7 @@ export default function App() {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Tiền suất + tăng suất</th><th>Trạng thái</th><th>Thao tác</th>
+              <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Lần tăng</th><th>Tiền suất + tăng suất</th><th>Trạng thái</th><th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -148,6 +194,7 @@ export default function App() {
                 <td>{order.companyName}</td>
                 <td>{order.deliveryDate}</td>
                 <td>{order.quantity}</td>
+                <td>{order.modifyCount}/2</td>
                 <td>{money(order.baseAmount + order.addedAmount)}</td>
                 <td>{STATUS_LABELS[order.status] || order.status}</td>
                 <td className="actions-cell">
@@ -156,12 +203,77 @@ export default function App() {
                       Xác nhận
                     </button>
                   )}
+                  {(order.status === "PENDING" || order.status === "CONFIRMED") && (
+                    <button type="button" className="secondary" onClick={() => openQuantityForm(order)}>
+                      Tăng suất
+                    </button>
+                  )}
+                  <button type="button" className="secondary" onClick={() => handleViewHistory(order.id)}>
+                    Lịch sử
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {quantityTarget && (
+        <div className="card">
+          <h3>Tăng suất đơn #{quantityTarget.id} ({quantityTarget.companyName})</h3>
+          <div className="meta">
+            Hiện tại: {quantityTarget.quantity} suất · Ngày giao: {quantityTarget.deliveryDate} · Đã tăng: {quantityTarget.modifyCount}/2 lần
+          </div>
+          <form className="inline-form" onSubmit={handleChangeQuantity}>
+            <label>
+              Số suất mới{" "}
+              <input
+                type="number"
+                value={newQuantityInput}
+                onChange={(e) => setNewQuantityInput(e.target.value)}
+              />
+            </label>
+            <button type="submit">Lưu tăng suất</button>
+            <button type="button" className="secondary" onClick={() => setQuantityTarget(null)}>
+              Huỷ
+            </button>
+          </form>
+        </div>
+      )}
+
+      {historyPanel && (
+        <div className="card">
+          <div className="panel-header">
+            <h3>Lịch sử tăng suất đơn #{historyPanel.order.id} ({historyPanel.order.companyName})</h3>
+            <button type="button" className="secondary" onClick={() => setHistoryPanel(null)}>
+              Đóng
+            </button>
+          </div>
+          {historyPanel.history.length === 0 ? (
+            <div className="meta">Chưa có bản ghi lịch sử tăng suất nào trong MySQL cho đơn này.</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th><th>Số suất cũ</th><th>Số suất mới</th><th>Suất thêm</th><th>Phí lần này</th><th>Ngày thực hiện</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historyPanel.history.map((log) => (
+                  <tr key={log.id}>
+                    <td>{log.id}</td>
+                    <td>{log.oldQuantity}</td>
+                    <td>{log.newQuantity}</td>
+                    <td>{log.addedBoxes}</td>
+                    <td>{money(log.fee)}</td>
+                    <td>{log.changedDate}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </div>
   );
 }
