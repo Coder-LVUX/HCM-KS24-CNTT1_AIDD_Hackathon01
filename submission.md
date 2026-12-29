@@ -239,10 +239,13 @@ curl.exe -s -X POST http://localhost:8080/api/orders/26/deliver -H "Content-Type
 
 ## 6. Git, phạm vi sửa và build (mục 4.5)
 
-Kết quả chụp trước khi commit bản cập nhật cuối của `submission.md` (ngay sau đó `submission.md` được commit riêng để `git status` sạch):
+Các lệnh Git dưới đây được chạy tại commit giao diện `e3dc8a3`, trước khi cập nhật mục 6 của phiếu nộp. Lệnh `npm run build` được chạy trong `cateringbox-order/frontend/` trên cùng phiên bản mã nguồn.
 
 ```text
 === git log --oneline ===
+e3dc8a3 feat(frontend): cải tiến giao diện đơn hàng, báo cáo và lọc theo ngày, trạng thái qua API
+3e75aa4 fix(frontend): thêm favicon trong index.html để tránh lỗi 404 trên Console
+9358ba8 docs: hoàn thiện phiếu nộp bài, bằng chứng chạy thật và phản biện sample-agent.diff (4.4, 4.5)
 00b32cd feat(orders): thêm giao đơn tính phí dịch vụ, VAT và báo cáo theo ngày (4.3)
 7a896ba feat(orders): thêm tăng số suất tính phí theo bậc và lưu lịch sử MySQL (4.2)
 a83096f feat(orders): sửa lỗi kiểm tra số suất còn lại, thêm lọc ngày giao và xác nhận đơn (4.1)
@@ -251,45 +254,71 @@ c122aa3 docs: cập nhật thông tin nộp bài và bổ sung ca kiểm trong k
 e7469cf chore: initial unmodified starter-kit
 
 === git diff --stat e7469cf HEAD ===
- AGENTS.md                                          |  57 ++++
- .../controller/MealOrderController.java            |  34 ++-
+ AGENTS.md                                          |  57 +++
+ .../controller/MealOrderController.java            |  34 +-
  .../cateringbox/controller/ReportController.java   |  23 ++
  .../com/cateringbox/dto/ChangeQuantityRequest.java |   8 +
  .../com/cateringbox/dto/DeliverOrderRequest.java   |   8 +
  .../exception/GlobalExceptionHandler.java          |   6 +
- .../com/cateringbox/model/QuantityChangeLog.java   |  51 ++++
+ .../com/cateringbox/model/QuantityChangeLog.java   |  51 +++
  .../repository/MealOrderRepository.java            |   9 +
  .../repository/QuantityChangeLogRepository.java    |   9 +
- .../com/cateringbox/service/MealOrderService.java  | 193 +++++++++++-
+ .../com/cateringbox/service/MealOrderService.java  | 193 ++++++++-
  .../src/main/resources/application.properties      |   1 +
- cateringbox-order/frontend/src/App.jsx             | 325 +++++++++++++++++++--
+ cateringbox-order/frontend/index.html              |   1 +
+ cateringbox-order/frontend/package-lock.json       |  20 +
+ cateringbox-order/frontend/package.json            |   2 +
+ cateringbox-order/frontend/src/App.jsx             | 408 ++++++++++++++-----
+ cateringbox-order/frontend/src/OrderDialog.jsx     | 177 +++++++++
  cateringbox-order/frontend/src/api/ordersApi.js    |  45 ++-
- cateringbox-order/frontend/src/styles.css          |  55 ++++
- docs/plan.md                                       |  98 +++++++
- docs/spec.md                                       | 222 ++++++++++++++
- submission.md                                      |  15 +-
- 17 files changed, 1124 insertions(+), 35 deletions(-)
+ cateringbox-order/frontend/src/main.jsx            |   4 +
+ cateringbox-order/frontend/src/orderFormat.js      |  20 +
+ cateringbox-order/frontend/src/styles.css          | 439 +++++++++++++++++++--
+ docs/plan.md                                       |  98 +++++
+ docs/spec.md                                       | 222 +++++++++++
+ submission.md                                      | 259 ++++++++++--
+ 23 files changed, 1922 insertions(+), 172 deletions(-)
 
 === git status ===
 On branch main
-Your branch is ahead of 'origin/main' by 1 commit.
+Your branch is ahead of 'origin/main' by 2 commits.
   (use "git push" to publish your local commits)
 
 nothing to commit, working tree clean
 
-=== npm run build (trong cateringbox-order/frontend/) ===
+=== npm run build ===
 > cateringbox-frontend@1.0.0 build
 > vite build
 
 vite v5.4.21 building for production...
 transforming...
-✓ 32 modules transformed.
+✓ 1588 modules transformed.
 rendering chunks...
 computing gzip size...
-dist/index.html                   0.42 kB │ gzip:  0.29 kB
-dist/assets/index-BkV0UXrW.css    1.70 kB │ gzip:  0.69 kB
-dist/assets/index-CECNZEaR.js   153.12 kB │ gzip: 48.88 kB
-✓ built in 499ms
+dist/index.html                                                    0.76 kB │ gzip:  0.49 kB
+dist/assets/be-vietnam-pro-extra-400-normal-BZdcjX5G.woff2         5.73 kB
+dist/assets/be-vietnam-pro-extra-500-normal-CtuQiq0x.woff2         5.85 kB
+dist/assets/be-vietnam-pro-extra-600-normal-l00ehDUv.woff2         5.90 kB
+dist/assets/be-vietnam-pro-extra-700-normal-BoKP5WKz.woff2         5.94 kB
+dist/assets/be-vietnam-pro-vietnamese-400-normal-DWgKsoyz.woff2   11.42 kB
+dist/assets/be-vietnam-pro-vietnamese-500-normal-OvNia1WD.woff2   12.14 kB
+dist/assets/be-vietnam-pro-vietnamese-600-normal-B3OVNhyf.woff2   12.16 kB
+dist/assets/be-vietnam-pro-latin-ext-400-normal-D9tec7IF.woff2    12.44 kB
+dist/assets/be-vietnam-pro-vietnamese-700-normal-C1BG9BsE.woff2   12.48 kB
+dist/assets/be-vietnam-pro-latin-ext-500-normal-CX8GRyty.woff2    12.91 kB
+dist/assets/be-vietnam-pro-latin-ext-600-normal-DO8iRZIy.woff2    13.01 kB
+dist/assets/be-vietnam-pro-latin-ext-700-normal--lFok7e8.woff2    13.24 kB
+dist/assets/be-vietnam-pro-latin-400-normal-C4cwcUh7.woff2        23.07 kB
+dist/assets/be-vietnam-pro-latin-500-normal-Dw5FC5br.woff2        24.06 kB
+dist/assets/be-vietnam-pro-latin-600-normal-DNK2RG-3.woff2        24.28 kB
+dist/assets/be-vietnam-pro-latin-700-normal-D_gegr5N.woff2        24.51 kB
+dist/assets/index-CY488bw4.css                                    18.35 kB │ gzip:  4.31 kB
+dist/assets/index-Bcj7JFBh.js                                    164.88 kB │ gzip: 52.46 kB
+✓ built in 1.91s
 ```
 
-**Nhận xét phạm vi sửa:** Toàn bộ thay đổi chỉ nằm đúng trong các tệp tài liệu quy trình (`AGENTS.md`, `docs/spec.md`, `docs/plan.md`, `submission.md`) và các lớp/component cần thiết cho mục 4.1, 4.2, 4.3 của Backend và Frontend. Không có tệp nào bị sửa ngoài phạm vi: `sample-agent.diff`, `cateringbox-order/database/init.sql`, `cateringbox-order/.env.example` đều giữ nguyên bản gốc; `.env`, `backend/build/`, `backend/.gradle/`, `frontend/node_modules/`, `frontend/dist/` không được commit.
+**Kiểm tra giao diện trên Chrome.** Với dữ liệu mẫu trên MySQL 8.4 tạm, chọn ngày giao `2026-12-18` và thẻ **Chờ xác nhận**. Trình duyệt gửi `GET /api/orders?status=PENDING&date=2026-12-18`. Bảng hiển thị đơn #5 và #7 trong tổng số 4 đơn của ngày này. Khi xoá ngày và giữ trạng thái, bảng hiển thị 7 đơn chờ xác nhận.
+
+**Nhận xét phạm vi sửa.** Thay đổi tập trung vào các mục 4.1–4.3 và tài liệu nộp bài. Frontend dùng `@fontsource/be-vietnam-pro` để hiển thị tiếng Việt khi chạy ngoại tuyến và `lucide-react` cho biểu tượng thao tác, với các phiên bản được ghi trong `package-lock.json`.
+
+`sample-agent.diff`, `cateringbox-order/database/init.sql` và `cateringbox-order/.env.example` khớp với commit gốc `e7469cf`. Git bỏ qua `.env`, `backend/build/`, `backend/.gradle/`, `frontend/node_modules/` và `frontend/dist/`.
