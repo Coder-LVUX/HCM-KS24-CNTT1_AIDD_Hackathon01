@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { createOrder, fetchHealth, fetchMenuItems, fetchOrders } from "./api/ordersApi";
+import { confirmOrder, createOrder, fetchHealth, fetchMenuItems, fetchOrders } from "./api/ordersApi";
 
 const INITIAL_FORM = {
-  menuItemId: "1",
+  menuItemId: "",
   companyName: "",
   deliveryDate: "2026-12-18",
   quantity: "10",
@@ -22,7 +22,7 @@ export default function App() {
   const [menuItems, setMenuItems] = useState([]);
   const [orders, setOrders] = useState([]);
   const [form, setForm] = useState(INITIAL_FORM);
-  const [filters, setFilters] = useState({ status: "" });
+  const [filters, setFilters] = useState({ status: "", date: "" });
   const [banner, setBanner] = useState(null);
 
   async function refreshList(nextFilters = filters) {
@@ -38,7 +38,15 @@ export default function App() {
   useEffect(() => {
     refreshList();
     fetchMenuItems()
-      .then((data) => setMenuItems(data.menuItems))
+      .then((data) => {
+        setMenuItems(data.menuItems);
+        if (data.menuItems.length > 0) {
+          setForm((prev) => {
+            const exists = data.menuItems.some((item) => String(item.id) === String(prev.menuItemId));
+            return exists ? prev : { ...prev, menuItemId: String(data.menuItems[0].id) };
+          });
+        }
+      })
       .catch((err) => setBanner({ type: "err", text: err.message }));
   }, []);
 
@@ -47,7 +55,20 @@ export default function App() {
     try {
       const data = await createOrder({ ...form, menuItemId: Number(form.menuItemId), quantity: Number(form.quantity) });
       setBanner({ type: "ok", text: `Đã tạo đơn #${data.order.id}` });
-      setForm(INITIAL_FORM);
+      setForm((prev) => ({
+        ...INITIAL_FORM,
+        menuItemId: menuItems.length > 0 ? String(menuItems[0].id) : prev.menuItemId,
+      }));
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleConfirm(orderId) {
+    try {
+      await confirmOrder(orderId);
+      setBanner({ type: "ok", text: `Đã xác nhận đơn #${orderId}` });
       await refreshList();
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -101,11 +122,22 @@ export default function App() {
               <option key={value} value={value}>{label}</option>
             ))}
           </select>
+          <input
+            type="date"
+            aria-label="Lọc theo ngày giao"
+            value={filters.date}
+            onChange={(e) => changeFilter("date", e.target.value)}
+          />
+          {filters.date && (
+            <button type="button" className="secondary" onClick={() => changeFilter("date", "")}>
+              Xoá lọc ngày
+            </button>
+          )}
         </div>
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Tiền suất + tăng suất</th><th>Trạng thái</th>
+              <th>ID</th><th>Món</th><th>Công ty</th><th>Ngày giao</th><th>Số suất</th><th>Tiền suất + tăng suất</th><th>Trạng thái</th><th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -118,6 +150,13 @@ export default function App() {
                 <td>{order.quantity}</td>
                 <td>{money(order.baseAmount + order.addedAmount)}</td>
                 <td>{STATUS_LABELS[order.status] || order.status}</td>
+                <td className="actions-cell">
+                  {order.status === "PENDING" && (
+                    <button type="button" onClick={() => handleConfirm(order.id)}>
+                      Xác nhận
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
