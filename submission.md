@@ -1,11 +1,11 @@
 # PHIẾU NỘP BÀI – HACKATHON 01
 
 - **Mã đề:** 05
-- **Họ và tên:**
-- **Lớp:**
+- **Họ và tên:** Nguyễn Lê Vũ
+- **Lớp:** HCM-CNTT1
 - **Link repository GitHub:**
-- **Hệ điều hành:** (Windows / macOS)
-- **Phiên bản Java, Node.js:**
+- **Hệ điều hành:** Windows
+- **Phiên bản Java, Node.js:** Java 21.0.11 (PATH) / JBR 17.0.14 (toolchain 17), Node.js v24.16.0 (chưa chạy xác nhận phiên bản Gradle chọn thực tế)
 
 ---
 
@@ -14,7 +14,10 @@
 Ghi đường dẫn các tệp quy ước dự án, đặc tả và kế hoạch trong repository (giảng viên chấm trực tiếp trên các tệp này). Ghi rõ tệp và mục chứa quyết định của bạn về trường hợp tăng suất sau giờ chốt bếp (mục 4.3):
 
 ```text
-(Ghi tại đây)
+- Quy ước dự án cho agent: AGENTS.md
+- Đặc tả nghiệp vụ (đầy đủ trường hợp biên & phạm vi không làm): docs/spec.md
+  - Quy tắc tự quyết về tăng suất sau giờ chốt bếp (mục 4.3): docs/spec.md, mục "6. Quy tắc tự quyết: Tăng suất sau giờ chốt bếp (Mục 4.3)"
+- Kế hoạch triển khai theo từng bước và cách kiểm: docs/plan.md
 ```
 
 ---
